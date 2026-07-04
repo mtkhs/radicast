@@ -7,7 +7,9 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -29,6 +31,15 @@ const (
 	radikoTimeLayout = "20060102150405"
 	auth_key	 = "bcd151073c03b352e1ef2fd66c32209da9ca0afa"
 )
+
+// https://radiko.jp/v3/station/stream/pc_html5/<station>.xml
+type RadikoStreamURLs struct {
+	URL []struct {
+		Areafree          int    `xml:"areafree,attr"`
+		Timefree          int    `xml:"timefree,attr"`
+		PlaylistCreateURL string `xml:"playlist_create_url"`
+	} `xml:"url"`
+}
 
 type RadikoPrograms struct {
 	Stations struct {
@@ -403,6 +414,64 @@ func (r *Radiko) record(ctx context.Context, output string, station string, bitr
 	return ret, err
 }
 
+// resolve live stream url from station stream list, because base host changes on radiko side.
+func (r *Radiko) streamURL(ctx context.Context, station string) (string, error) {
+	req, err := http.NewRequest("GET", "https://radiko.jp/v3/station/stream/pc_html5/"+station+".xml", nil)
+
+	if err != nil {
+		return "", err
+	}
+
+	var urls RadikoStreamURLs
+	err = r.httpDo(ctx, req, func(resp *http.Response, err error) error {
+		if err != nil {
+			return err
+		}
+
+		defer resp.Body.Close()
+
+		if code := resp.StatusCode; code != 200 {
+			return fmt.Errorf("not status code:200, got:%d", code)
+		}
+
+		return xml.NewDecoder(resp.Body).Decode(&urls)
+	})
+
+	if err != nil {
+		return "", err
+	}
+
+	base := ""
+	for _, u := range urls.URL {
+		if u.Timefree == 0 && u.Areafree == 0 {
+			base = u.PlaylistCreateURL
+			break
+		}
+	}
+
+	if base == "" {
+		return "", fmt.Errorf("no live stream url found for station:%s", station)
+	}
+
+	lsid, err := newLSID()
+
+	if err != nil {
+		return "", err
+	}
+
+	return base + "?station_id=" + station + "&l=15&lsid=" + lsid + "&type=b", nil
+}
+
+func newLSID() (string, error) {
+	b := make([]byte, 16)
+
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+
+	return hex.EncodeToString(b), nil
+}
+
 func (r *Radiko) download(ctx context.Context, authtoken string, station string, sec string, bitrate string, output string) error {
 
 	ffmpeg, err := exec.LookPath("ffmpeg")
@@ -411,11 +480,19 @@ func (r *Radiko) download(ctx context.Context, authtoken string, station string,
 		return err
 	}
 
+	streamURL, err := r.streamURL(ctx, station)
+
+	if err != nil {
+		return err
+	}
+
 	ffmpegCmd := exec.Command(ffmpeg,
                 "-loglevel", "error",
 		"-fflags", "+discardcorrupt",
+		// radiko playlist returns broken body for range request, so disable http seek.
+		"-http_seekable", "0",
 		"-headers", "X-Radiko-Authtoken:" + authtoken,
-		"-i", "http://f-radiko.smartstream.ne.jp/" + station + "/_definst_/simul-stream.stream/playlist.m3u8",
+		"-i", streamURL,
 		"-acodec", "copy",
 		"-vn",
 		"-bsf:a", "aac_adtstoasc",
