@@ -183,6 +183,9 @@ func (s *Server) rss(baseUrl *url.URL, feed string) (*PodcastRss, error) {
 
 	channel.ITunesCategory.Text = "radiko"
 	channel.ITunesImage.Href = baseUrl.String() + "/radicast.png"
+	if feed != "" && len(items) > 0 {
+		channel.ITunesImage.Href = items[0].ITunesImage.Href
+	}
 
 	rss.Channel = channel
 

@@ -53,6 +53,7 @@ $ cat config.json
 * `name` is a memo and can be omitted
 * `feeds` of a reservation (tags) makes the recording also served at `/rss/{feed}`
 * `feeds` at the top level is optional: `title` is the channel name of `/rss/{feed}` (default: `radicast - {feed}`)
+* the cover of `/rss/{feed}` is the program image of its latest recording
 
 cron specification is [here](https://godoc.org/github.com/robfig/cron#hdr-CRON_Expression_Format)
 

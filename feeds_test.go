@@ -151,3 +151,26 @@ func Test__rss_by_feed(t *testing.T) {
 		}
 	}
 }
+
+func Test__rss_cover(t *testing.T) {
+	output := t.TempDir()
+	writeRecording(t, output, "TBS", "20240101010000", "20240101020000", []string{"junk"})
+	writeRecording(t, output, "TBS", "20240102010000", "20240102020000", []string{"junk"})
+
+	s := &Server{Output: output, Title: "radicast"}
+	baseUrl, _ := url.Parse("http://localhost")
+
+	for feed, want := range map[string]string{
+		"":     "http://localhost/radicast.png",
+		"junk": "http://localhost/podcast/20240102010000_TBS.png",
+		"none": "http://localhost/radicast.png",
+	} {
+		rss, err := s.rss(baseUrl, feed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := rss.Channel.ITunesImage.Href; got != want {
+			t.Errorf("feed %q: cover %q want %q", feed, got, want)
+		}
+	}
+}
