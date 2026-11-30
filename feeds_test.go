@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"io/ioutil"
 	"net/url"
 	"os"
@@ -30,30 +29,49 @@ func writeRecording(t *testing.T, output string, station string, ft string, to s
 	return dir
 }
 
-func Test__config_forms(t *testing.T) {
-	var c Config
-	src := `{"TBS": [{"cron": "0 0 1 * * 2", "feeds": ["junk", "owarai"]}, "0 0 17 * * *"], "FMT": ["0 0 5 * * *"]}`
-	if err := json.Unmarshal([]byte(src), &c); err != nil {
+func writeConfig(t *testing.T, src string) string {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := ioutil.WriteFile(path, []byte(src), 0666); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func Test__load_config(t *testing.T) {
+	src := `{"stations": {"TBS": [{"cron": "0 0 1 * * 2", "name": "junk", "feeds": ["junk"]}, {"cron": "0 0 17 * * *"}], "FMT": []}, "feeds": {"junk": {"title": "JUNK"}}}`
+	c, err := LoadConfig(writeConfig(t, src))
+	if err != nil {
 		t.Fatal(err)
 	}
 	want := Config{
-		"TBS": {{Cron: "0 0 1 * * 2", Feeds: []string{"junk", "owarai"}}, {Cron: "0 0 17 * * *"}},
-		"FMT": {{Cron: "0 0 5 * * *"}},
+		Stations: map[string][]Reservation{
+			"TBS": {{Name: "junk", Cron: "0 0 1 * * 2", Feeds: []string{"junk"}}, {Cron: "0 0 17 * * *"}},
+			"FMT": {},
+		},
+		Feeds: map[string]Feed{"junk": {Title: "JUNK"}},
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Errorf("got %v want %v", c, want)
 	}
 }
 
+func Test__load_config_requires_stations(t *testing.T) {
+	for _, src := range []string{`{"TBS": [{"cron": "0 0 1 * * *"}]}`, `{"feeds": {}}`, `{"stations": {"TBS": ["0 0 1 * * *"]}}`} {
+		if _, err := LoadConfig(writeConfig(t, src)); err == nil {
+			t.Errorf("%s should be rejected", src)
+		}
+	}
+}
+
 func Test__match_feeds_boundary(t *testing.T) {
-	config := Config{
+	config := Config{Stations: map[string][]Reservation{
 		"TBS": {
 			{Cron: "0 0 1 * * *", Feeds: []string{"a", "b"}},
 			{Cron: "0 30 1 * * *", Feeds: []string{"b", "c"}},
 			{Cron: "0 0 2 * * *", Feeds: []string{"end"}},
 		},
 		"FMT": {{Cron: "0 0 1 * * *", Feeds: []string{"other"}}},
-	}
+	}}
 	prog := &RadikoProg{Ft: "20240101010000", To: "20240101020000"}
 	got, err := MatchFeeds(config, "TBS", prog)
 	if err != nil {
@@ -71,7 +89,7 @@ func Test__tag_recordings(t *testing.T) {
 	}
 	defer os.RemoveAll(output)
 
-	config := Config{"TBS": {{Cron: "0 0 1 * * *", Feeds: []string{"junk"}}}}
+	config := Config{Stations: map[string][]Reservation{"TBS": {{Cron: "0 0 1 * * *", Feeds: []string{"junk"}}}}}
 	hit := writeRecording(t, output, "TBS", "20240101010000", "20240101020000", nil)
 	miss := writeRecording(t, output, "TBS", "20240101020000", "20240101030000", nil)
 	other := writeRecording(t, output, "FMT", "20240101010000", "20240101020000", nil)
@@ -108,7 +126,9 @@ func Test__rss_by_feed(t *testing.T) {
 	writeRecording(t, output, "TBS", "20240102010000", "20240102020000", []string{"owarai"})
 	writeRecording(t, output, "TBS", "20240103010000", "20240103020000", nil)
 
-	s := &Server{Output: output, Title: "radicast"}
+	s := &Server{Output: output, Title: "radicast", FeedTitle: func(feed string) string {
+		return map[string]string{"junk": "JUNK"}[feed]
+	}}
 	baseUrl, _ := url.Parse("http://localhost")
 
 	for feed, want := range map[string]int{"": 3, "junk": 1, "owarai": 2, "none": 0} {
@@ -122,6 +142,9 @@ func Test__rss_by_feed(t *testing.T) {
 		title := "radicast"
 		if feed != "" {
 			title += " - " + feed
+		}
+		if feed == "junk" {
+			title = "JUNK"
 		}
 		if rss.Channel.Title != title {
 			t.Errorf("feed %q: title %q", feed, rss.Channel.Title)

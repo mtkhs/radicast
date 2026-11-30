@@ -4,37 +4,42 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 )
 
 type Reservation struct {
 	Cron  string   `json:"cron"`
+	Name  string   `json:"name,omitempty"`
 	Feeds []string `json:"feeds,omitempty"`
 }
 
-func (r *Reservation) UnmarshalJSON(b []byte) error {
-	var spec string
-	if err := json.Unmarshal(b, &spec); err == nil {
-		*r = Reservation{Cron: spec}
-		return nil
-	}
-	type plain Reservation
-	return json.Unmarshal(b, (*plain)(r))
+type Feed struct {
+	Title string `json:"title,omitempty"`
 }
 
-type Config map[string][]Reservation
+type Config struct {
+	Stations map[string][]Reservation `json:"stations"`
+	Feeds    map[string]Feed          `json:"feeds,omitempty"`
+}
 
 func LoadConfig(path string) (Config, error) {
 	f, err := os.Open(path)
 
 	if err != nil {
-		return nil, err
+		return Config{}, err
 	}
+
+	defer f.Close()
 
 	var c Config
 	if err := json.NewDecoder(f).Decode(&c); err != nil {
-		return nil, err
+		return Config{}, err
+	}
+
+	if c.Stations == nil {
+		return Config{}, errors.New("config: stations is required")
 	}
 
 	return c, nil
@@ -48,10 +53,10 @@ func SetupConfig(ctx context.Context) error {
 		return err
 	}
 
-	c := Config{}
+	c := Config{Stations: map[string][]Reservation{}}
 
 	for _, station := range stations {
-		c[station] = []Reservation{}
+		c.Stations[station] = []Reservation{}
 	}
 
 	byt, err := json.MarshalIndent(c, "", "  ")

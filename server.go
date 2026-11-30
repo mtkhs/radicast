@@ -17,9 +17,10 @@ import (
 )
 
 type Server struct {
-	Output string
-	Title  string
-	Addr   string
+	Output    string
+	Title     string
+	Addr      string
+	FeedTitle func(feed string) string
 }
 
 func (s *Server) errorHandler(f func(http.ResponseWriter, *http.Request) error) func(http.ResponseWriter, *http.Request) {
@@ -172,6 +173,11 @@ func (s *Server) rss(baseUrl *url.URL, feed string) (*PodcastRss, error) {
 	channel.Title = s.Title
 	if feed != "" {
 		channel.Title = s.Title + " - " + feed
+		if s.FeedTitle != nil {
+			if title := s.FeedTitle(feed); title != "" {
+				channel.Title = title
+			}
+		}
 	}
 	channel.Items = items
 

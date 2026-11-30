@@ -39,22 +39,20 @@ $ vim config.json
 $ cat config.json
 
 {
-  "FMT": [
-    "0 0 17 * * *"
-  ]
+  "stations": {
+    "FMT": [
+      {"cron": "0 0 17 * * *", "name": "my program", "feeds": ["junk"]}
+    ]
+  },
+  "feeds": {
+    "junk": {"title": "JUNK"}
+  }
 }
 ```
 
-A reservation can also be an object with `feeds` (tags), so that the recording is also served at `/rss/{feed}`:
-
-```
-{
-  "FMT": [
-    {"cron": "0 0 17 * * *", "feeds": ["junk", "owarai"]},
-    "0 0 18 * * *"
-  ]
-}
-```
+* `name` is a memo and can be omitted
+* `feeds` of a reservation (tags) makes the recording also served at `/rss/{feed}`
+* `feeds` at the top level is optional: `title` is the channel name of `/rss/{feed}` (default: `radicast - {feed}`)
 
 cron specification is [here](https://godoc.org/github.com/robfig/cron#hdr-CRON_Expression_Format)
 

@@ -23,6 +23,8 @@ type Radicast struct {
 	configPath string
 	cron       *cron.Cron
 	m          sync.Mutex
+	feedsM     sync.RWMutex
+	feeds      map[string]Feed
 	wg         sync.WaitGroup
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -69,9 +71,10 @@ func (r *Radicast) Run() error {
 	go func() {
 
 		s := &Server{
-			Output: r.output,
-			Title:  r.title,
-			Addr:   net.JoinHostPort(r.host, r.port),
+			Output:    r.output,
+			Title:     r.title,
+			FeedTitle: r.FeedTitle,
+			Addr:      net.JoinHostPort(r.host, r.port),
 		}
 		if err := s.Run(); err != nil {
 			r.Log(err)
@@ -104,6 +107,12 @@ func (r *Radicast) Stop() {
 	r.cancel()
 }
 
+func (r *Radicast) FeedTitle(feed string) string {
+	r.feedsM.RLock()
+	defer r.feedsM.RUnlock()
+	return r.feeds[feed].Title
+}
+
 func (r *Radicast) ReloadConfig() error {
 	r.m.Lock()
 	defer r.m.Unlock()
@@ -118,8 +127,12 @@ func (r *Radicast) ReloadConfig() error {
 		return err
 	}
 
+	r.feedsM.Lock()
+	r.feeds = config.Feeds
+	r.feedsM.Unlock()
+
 	c := cron.New()
-	for station, reservations := range config {
+	for station, reservations := range config.Stations {
 		for _, reservation := range reservations {
 			func(station string, spec string, feeds []string) {
 				r.Log("station:", station, " spec:", spec)
@@ -197,7 +210,7 @@ func MatchFeeds(config Config, station string, prog *RadikoProg) ([]string, erro
 		return nil, err
 	}
 	feeds := []string{}
-	for _, reservation := range config[station] {
+	for _, reservation := range config.Stations[station] {
 		schedule, err := cron.Parse(reservation.Cron)
 		if err != nil {
 			return nil, err
