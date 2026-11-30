@@ -45,6 +45,17 @@ $ cat config.json
 }
 ```
 
+A reservation can also be an object with `feeds` (tags), so that the recording is also served at `/rss/{feed}`:
+
+```
+{
+  "FMT": [
+    {"cron": "0 0 17 * * *", "feeds": ["junk", "owarai"]},
+    "0 0 18 * * *"
+  ]
+}
+```
+
 cron specification is [here](https://godoc.org/github.com/robfig/cron#hdr-CRON_Expression_Format)
 
 ### LAUNCH
@@ -52,7 +63,16 @@ cron specification is [here](https://godoc.org/github.com/robfig/cron#hdr-CRON_E
 ```
 $ radicast
 $ curl 127.0.0.1:3355/rss # podcast rss
+$ curl 127.0.0.1:3355/rss/junk # podcast rss of the feed "junk"
 ```
+
+### TAG EXISTING RECORDINGS
+
+```
+$ radicast --tag-recordings
+```
+
+* write feeds.json to recordings without it, from the reservations in config.json, then exit
 
 ### RELOAD CONFIG.JSON
 

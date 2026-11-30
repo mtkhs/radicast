@@ -21,11 +21,18 @@ var (
 	converter  = flag.String("converter", "", "ffmpeg or avconv. If not set this option, radicast search its automatically.")
 )
 
+var tagRecordings = flag.Bool("tag-recordings", false, "write feeds.json to existing recordings from config.json")
+
 func main() {
 	flag.Parse()
 
 	if *setup {
 		runSetup()
+		return
+	}
+
+	if *tagRecordings {
+		runTagRecordings()
 		return
 	}
 
@@ -81,4 +88,17 @@ func runSetup() {
 		log.Fatal(err)
 	}
 	return
+}
+
+func runTagRecordings() {
+	config, err := LoadConfig(*configPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	tagged, err := TagRecordings(config, *output)
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Println("[radicast] tagged recordings:", tagged)
 }

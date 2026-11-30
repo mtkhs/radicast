@@ -92,6 +92,7 @@ type RadikoResult struct {
 	M4aPath string
 	Prog    *RadikoProg
 	Station string
+	Feeds   []string
 }
 
 func (r *RadikoResult) Save(dir string) error {
@@ -127,6 +128,12 @@ func (r *RadikoResult) Save(dir string) error {
 	enc.Indent("", "    ")
 	if err := enc.Encode(r.Prog); err != nil {
 		return err
+	}
+
+	if len(r.Feeds) > 0 {
+		if err := WriteFeeds(programDir, r.Feeds); err != nil {
+			return err
+		}
 	}
 
     r.Log("saved m4a:", m4aPath, " xml:", xmlPath, " img:", imgPath)

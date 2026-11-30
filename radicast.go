@@ -2,12 +2,17 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"io/ioutil"
 	"log"
 	"net"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/robfig/cron"
 )
@@ -114,9 +119,9 @@ func (r *Radicast) ReloadConfig() error {
 	}
 
 	c := cron.New()
-	for station, specs := range config {
-		for _, spec := range specs {
-			func(station string, spec string) {
+	for station, reservations := range config {
+		for _, reservation := range reservations {
+			func(station string, spec string, feeds []string) {
 				r.Log("station:", station, " spec:", spec)
 				c.AddFunc(spec, func() {
 					r.wg.Add(1)
@@ -142,9 +147,11 @@ func (r *Radicast) ReloadConfig() error {
 						return
 					}
 
+					radiko.Result.Feeds = feeds
+
 					r.saveChan <- radiko
 				})
-			}(station, spec)
+			}(station, reservation.Cron, reservation.Feeds)
 		}
 	}
 	c.Start()
@@ -158,4 +165,99 @@ func (r *Radicast) ReloadConfig() error {
 
 func (r *Radicast) Log(v ...interface{}) {
 	log.Println("[radicast]", fmt.Sprint(v...))
+}
+
+func WriteFeeds(dir string, feeds []string) error {
+	byt, err := json.Marshal(feeds)
+	if err != nil {
+		return err
+	}
+	return ioutil.WriteFile(filepath.Join(dir, "feeds.json"), byt, 0666)
+}
+
+func ReadFeeds(dir string) ([]string, error) {
+	byt, err := ioutil.ReadFile(filepath.Join(dir, "feeds.json"))
+	if err != nil {
+		return nil, err
+	}
+	var feeds []string
+	if err := json.Unmarshal(byt, &feeds); err != nil {
+		return nil, err
+	}
+	return feeds, nil
+}
+
+func MatchFeeds(config Config, station string, prog *RadikoProg) ([]string, error) {
+	ft, err := prog.FtTime()
+	if err != nil {
+		return nil, err
+	}
+	to, err := prog.ToTime()
+	if err != nil {
+		return nil, err
+	}
+	feeds := []string{}
+	for _, reservation := range config[station] {
+		schedule, err := cron.Parse(reservation.Cron)
+		if err != nil {
+			return nil, err
+		}
+		if !schedule.Next(ft.Add(-time.Second)).Before(to) {
+			continue
+		}
+		for _, feed := range reservation.Feeds {
+			found := false
+			for _, f := range feeds {
+				found = found || f == feed
+			}
+			if !found {
+				feeds = append(feeds, feed)
+			}
+		}
+	}
+	return feeds, nil
+}
+
+func TagRecordings(config Config, output string) (int, error) {
+	dirs, err := ioutil.ReadDir(output)
+	if err != nil {
+		return 0, err
+	}
+
+	tagged := 0
+	for _, dir := range dirs {
+		if !dir.IsDir() {
+			continue
+		}
+		dirPath := filepath.Join(output, dir.Name())
+		if _, err := os.Stat(filepath.Join(dirPath, "feeds.json")); err == nil {
+			continue
+		}
+		i := strings.Index(dir.Name(), "_")
+		if i < 0 {
+			continue
+		}
+		xmlFile, err := os.Open(filepath.Join(dirPath, "podcast.xml"))
+		if err != nil {
+			continue
+		}
+		var prog RadikoProg
+		err = xml.NewDecoder(xmlFile).Decode(&prog)
+		xmlFile.Close()
+		if err != nil {
+			continue
+		}
+		feeds, err := MatchFeeds(config, dir.Name()[i+1:], &prog)
+		if err != nil {
+			return tagged, err
+		}
+		if len(feeds) == 0 {
+			continue
+		}
+		if err := WriteFeeds(dirPath, feeds); err != nil {
+			return tagged, err
+		}
+		tagged++
+	}
+	return tagged, nil
 }

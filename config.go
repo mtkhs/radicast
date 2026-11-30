@@ -8,7 +8,22 @@ import (
 	"os"
 )
 
-type Config map[string][]string
+type Reservation struct {
+	Cron  string   `json:"cron"`
+	Feeds []string `json:"feeds,omitempty"`
+}
+
+func (r *Reservation) UnmarshalJSON(b []byte) error {
+	var spec string
+	if err := json.Unmarshal(b, &spec); err == nil {
+		*r = Reservation{Cron: spec}
+		return nil
+	}
+	type plain Reservation
+	return json.Unmarshal(b, (*plain)(r))
+}
+
+type Config map[string][]Reservation
 
 func LoadConfig(path string) (Config, error) {
 	f, err := os.Open(path)
@@ -36,7 +51,7 @@ func SetupConfig(ctx context.Context) error {
 	c := Config{}
 
 	for _, station := range stations {
-		c[station] = []string{}
+		c[station] = []Reservation{}
 	}
 
 	byt, err := json.MarshalIndent(c, "", "  ")

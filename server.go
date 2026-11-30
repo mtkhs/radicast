@@ -66,7 +66,7 @@ func (s *Server) Run() error {
 		return nil
 	}))
 
-	router.HandleFunc("/rss", s.errorHandler(func(w http.ResponseWriter, r *http.Request) error {
+	rssHandler := s.errorHandler(func(w http.ResponseWriter, r *http.Request) error {
 
 		baseUrl, err := url.Parse("http://" + r.Host)
 
@@ -74,7 +74,7 @@ func (s *Server) Run() error {
 			return err
 		}
 
-		rss, err := s.rss(baseUrl)
+		rss, err := s.rss(baseUrl, mux.Vars(r)["feed"])
 
 		if err != nil {
 			return err
@@ -95,7 +95,10 @@ func (s *Server) Run() error {
 		}
 
 		return nil
-	}))
+	})
+
+	router.HandleFunc("/rss", rssHandler)
+	router.HandleFunc("/rss/{feed}", rssHandler)
 
 	router.HandleFunc( "/radicast.png", s.errorHandler( func( w http.ResponseWriter, r *http.Request ) error {
 		http.ServeFile( w, r, filepath.Join( s.Output, "radicast.png" ) )
@@ -132,7 +135,7 @@ func (s *Server) Run() error {
 	return http.ListenAndServe(s.Addr, router)
 }
 
-func (s *Server) rss(baseUrl *url.URL) (*PodcastRss, error) {
+func (s *Server) rss(baseUrl *url.URL, feed string) (*PodcastRss, error) {
 
 	dirs, err := ioutil.ReadDir(s.Output)
 
@@ -144,6 +147,10 @@ func (s *Server) rss(baseUrl *url.URL) (*PodcastRss, error) {
 
 	for _, dir := range dirs {
 		if !dir.IsDir() {
+			continue
+		}
+
+		if feed != "" && !s.hasFeed(dir.Name(), feed) {
 			continue
 		}
 
@@ -163,6 +170,9 @@ func (s *Server) rss(baseUrl *url.URL) (*PodcastRss, error) {
 
 	channel := PodcastChannel{}
 	channel.Title = s.Title
+	if feed != "" {
+		channel.Title = s.Title + " - " + feed
+	}
 	channel.Items = items
 
 	channel.ITunesCategory.Text = "radiko"
@@ -232,6 +242,19 @@ func (s *Server) itemByDir(dir string, baseUrl *url.URL) (*PodcastItem, error) {
 	item.ITunesImage.Href = baseUrl.ResolveReference(iu).String()
 
 	return &item, nil
+}
+
+func (s *Server) hasFeed(dir string, feed string) bool {
+	feeds, err := ReadFeeds(filepath.Join(s.Output, dir))
+	if err != nil {
+		return false
+	}
+	for _, f := range feeds {
+		if f == feed {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) m4aPath(dir string) (string, os.FileInfo, error) {
