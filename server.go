@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
+	"html/template"
 	"io"
 	"io/ioutil"
 	"log"
@@ -98,6 +99,7 @@ func (s *Server) Run() error {
 		return nil
 	})
 
+	router.HandleFunc("/", s.errorHandler(s.index))
 	router.HandleFunc("/rss", rssHandler)
 	router.HandleFunc("/rss/{feed}", rssHandler)
 
@@ -172,12 +174,7 @@ func (s *Server) rss(baseUrl *url.URL, feed string) (*PodcastRss, error) {
 	channel := PodcastChannel{}
 	channel.Title = s.Title
 	if feed != "" {
-		channel.Title = s.Title + " - " + feed
-		if s.FeedTitle != nil {
-			if title := s.FeedTitle(feed); title != "" {
-				channel.Title = title
-			}
-		}
+		channel.Title = s.feedTitle(feed)
 	}
 	channel.Items = items
 
@@ -190,6 +187,34 @@ func (s *Server) rss(baseUrl *url.URL, feed string) (*PodcastRss, error) {
 	rss.Channel = channel
 
 	return rss, nil
+}
+
+func (s *Server) feedTitle(feed string) string {
+	if s.FeedTitle != nil {
+		if title := s.FeedTitle(feed); title != "" {
+			return title
+		}
+	}
+	return s.Title + " - " + feed
+}
+
+var indexTemplate = template.Must(template.New("index").Parse(`<a href="/rss">all</a><br>
+{{range $feed, $title := .}}<a href="/rss/{{$feed}}">{{$title}}</a><br>
+{{end}}`))
+
+func (s *Server) index(w http.ResponseWriter, r *http.Request) error {
+	dirs, err := ioutil.ReadDir(s.Output)
+	if err != nil {
+		return err
+	}
+	titles := map[string]string{}
+	for _, dir := range dirs {
+		feeds, _ := ReadFeeds(filepath.Join(s.Output, dir.Name()))
+		for _, feed := range feeds {
+			titles[feed] = s.feedTitle(feed)
+		}
+	}
+	return indexTemplate.Execute(w, titles)
 }
 
 func (s *Server) itemByDir(dir string, baseUrl *url.URL) (*PodcastItem, error) {

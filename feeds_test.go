@@ -2,6 +2,7 @@ package main
 
 import (
 	"io/ioutil"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -172,5 +173,27 @@ func Test__rss_cover(t *testing.T) {
 		if got := rss.Channel.ITunesImage.Href; got != want {
 			t.Errorf("feed %q: cover %q want %q", feed, got, want)
 		}
+	}
+}
+
+func Test__index(t *testing.T) {
+	output := t.TempDir()
+	writeRecording(t, output, "TBS", "20240101010000", "20240101020000", []string{"junk", "owarai"})
+	writeRecording(t, output, "TBS", "20240102010000", "20240102020000", []string{"owarai"})
+	writeRecording(t, output, "TBS", "20240103010000", "20240103020000", nil)
+
+	s := &Server{Output: output, Title: "radicast", FeedTitle: func(feed string) string {
+		return map[string]string{"junk": "JUNK"}[feed]
+	}}
+	w := httptest.NewRecorder()
+	if err := s.index(w, httptest.NewRequest("GET", "/", nil)); err != nil {
+		t.Fatal(err)
+	}
+	want := `<a href="/rss">all</a><br>
+<a href="/rss/junk">JUNK</a><br>
+<a href="/rss/owarai">radicast - owarai</a><br>
+`
+	if got := w.Body.String(); got != want {
+		t.Errorf("got %q want %q", got, want)
 	}
 }

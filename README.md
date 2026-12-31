@@ -61,6 +61,7 @@ cron specification is [here](https://godoc.org/github.com/robfig/cron#hdr-CRON_E
 
 ```
 $ radicast
+$ curl 127.0.0.1:3355/ # links to the feeds
 $ curl 127.0.0.1:3355/rss # podcast rss
 $ curl 127.0.0.1:3355/rss/junk # podcast rss of the feed "junk"
 ```
